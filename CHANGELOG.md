@@ -3,6 +3,14 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
+## [Unreleased]
+
+- Tests only: `VerifierFuzzTest` overwrites 1-4 bytes of 6000 valid random programs and requires
+  every mutant the verifier accepts to give the same result or trap on the interpreter, the JIT and
+  both after optimization, with no other exception. Before it was added, 600,000 such mutants
+  (about 110,000 accepted) and 320,000 random Brainfuck programs on small tapes were run against
+  all backends with no mismatch, so no library change.
+
 ## [0.3.0] - 2026-11-26
 
 - Added `CfgExporter` and CLI command `pyrite cfg <file> [--optimize] [--format dot|mermaid] [--json]`
