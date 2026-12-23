@@ -117,7 +117,7 @@ object VmJit {
     }
 
     private fun emitBody(mv: MethodVisitor, program: VerifiedProgram, frame: Frame) {
-        val code = program.code
+        val code = program.bytes
         if (!frame.isMain) {
             val ok = Label()
             mv.visitVarInsn(Opcodes.ILOAD, frame.depthSlot)

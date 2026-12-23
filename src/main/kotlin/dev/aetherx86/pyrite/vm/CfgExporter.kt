@@ -30,22 +30,21 @@ data class BasicBlock(
  */
 object CfgExporter {
     fun build(program: VerifiedProgram): List<BasicBlock> {
-        val code = program.code
+        val code = program.bytes
         val reachable = ArrayList<Int>()
         val leaders = LinkedHashSet<Int>()
-        val targets = HashSet<Int>()
+        val entries = program.functions.mapTo(HashSet()) { it.entry }
         var pc = 0
         while (pc < code.size) {
             val op = code[pc]
             val len = Op.length(op)
             if (program.isReachable(pc)) {
                 reachable.add(pc)
-                if (pc == 0 || program.functions.any { it.entry == pc }) {
+                if (pc == 0 || pc in entries) {
                     leaders.add(pc)
                 }
                 if (Op.isBranch(op)) {
                     val target = Verifier.readU16(code, pc + 1)
-                    targets.add(target)
                     leaders.add(target)
                     if (op == Op.JZ || op == Op.JNZ || op == Op.CALL) {
                         val next = pc + len
@@ -180,7 +179,7 @@ object CfgExporter {
         val blocks = build(program)
         return linkedMapOf(
             "ok" to true,
-            "codeBytes" to program.code.size,
+            "codeBytes" to program.bytes.size,
             "blockCount" to blocks.size,
             "edgeCount" to blocks.sumOf { it.edges.size },
             "maxStack" to program.maxStack,

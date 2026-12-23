@@ -118,7 +118,8 @@ data class FunctionInfo(
 
 /** Bytecode that has passed verification. The only way to obtain one is [Verifier.verify]. */
 class VerifiedProgram internal constructor(
-    val code: ByteArray,
+    /** What was verified. Never handed out, because a change to it would undo the proof. */
+    internal val bytes: ByteArray,
     /** Deepest operand stack any single frame reaches. */
     val maxStack: Int,
     internal val instructionStarts: BooleanArray,
@@ -127,11 +128,14 @@ class VerifiedProgram internal constructor(
     /** Every function reachable from the main program, by entry offset. */
     val functions: List<FunctionInfo>,
 ) {
+    /** A copy of the bytecode. */
+    val code: ByteArray get() = bytes.clone()
+
     /** Number of locals the main program can touch. */
     val localCount: Int = 256
 
-    internal val frameLocals = IntArray(code.size)
-    internal val frameStack = IntArray(code.size)
+    internal val frameLocals = IntArray(bytes.size)
+    internal val frameStack = IntArray(bytes.size)
 
     init {
         for (f in functions) {
@@ -141,28 +145,28 @@ class VerifiedProgram internal constructor(
     }
 
     /** True if [offset] is the first byte of an instruction. */
-    fun isInstructionStart(offset: Int): Boolean = offset in code.indices && instructionStarts[offset]
+    fun isInstructionStart(offset: Int): Boolean = offset in bytes.indices && instructionStarts[offset]
 
     /** True if some path from the start of the program executes the instruction at [offset]. */
-    fun isReachable(offset: Int): Boolean = offset in code.indices && depthAt[offset] >= 0
+    fun isReachable(offset: Int): Boolean = offset in bytes.indices && depthAt[offset] >= 0
 
     /**
      * Operand stack depth on entry to the instruction at [offset], counted within its own frame,
      * or -1 if the instruction is unreachable.
      */
-    fun stackDepthAt(offset: Int): Int = if (offset in code.indices) depthAt[offset] else -1
+    fun stackDepthAt(offset: Int): Int = if (offset in bytes.indices) depthAt[offset] else -1
 
     /**
      * Entry offset of the function that owns the instruction at [offset], 0 for the main program
      * and -1 for unreachable code. The verifier proves that each instruction has one owner.
      */
-    fun ownerOf(offset: Int): Int = if (offset in code.indices) ownerAt[offset] else -1
+    fun ownerOf(offset: Int): Int = if (offset in bytes.indices) ownerAt[offset] else -1
 
     /** Number of instructions, reachable or not. */
     val instructionCount: Int = instructionStarts.count { it }
 
     /** Number of instructions that some path executes. */
-    val reachableInstructionCount: Int = code.indices.count { instructionStarts[it] && depthAt[it] >= 0 }
+    val reachableInstructionCount: Int = bytes.indices.count { instructionStarts[it] && depthAt[it] >= 0 }
 }
 
 /**
@@ -183,7 +187,9 @@ object Verifier {
     /** A JVM method takes at most 255 parameter slots, and the JIT adds one for the call depth. */
     const val MAX_ARGS = 254
 
-    fun verify(code: ByteArray): VerifiedProgram {
+    /** Verifies a copy of [source], so that later changes to the array have no effect. */
+    fun verify(source: ByteArray): VerifiedProgram {
+        val code = source.clone()
         if (code.isEmpty()) throw VerifyError(0, "empty program")
         val starts = BooleanArray(code.size)
         var pc = 0
@@ -331,7 +337,7 @@ class StackVm(private val program: VerifiedProgram) {
         const val MAX_CALL_DEPTH = 512
     }
 
-    private val code = program.code
+    private val code = program.bytes
     private var stack = IntArray(program.maxStack + 2)
     private var locals = IntArray(program.localCount)
 
@@ -563,7 +569,7 @@ object Assembler {
             var text = raw.substringBefore(';').trim()
             while (':' in text) {
                 val label = text.substringBefore(':').trim()
-                if (label.isEmpty() || labels.put(label, out.size) != null) {
+                if (label.isEmpty() || label.any { it.isWhitespace() } || labels.put(label, out.size) != null) {
                     throw AssemblyError(line, "bad or duplicate label '$label'")
                 }
                 text = text.substringAfter(':').trim()

@@ -36,7 +36,8 @@ class OptimizedProgram(val program: VerifiedProgram, val report: OptimizationRep
 object VmOptimizer {
     private const val MAX_ROUNDS = 64
 
-    private class Insn(var op: Byte, var operand: Int = 0, var target: Insn? = null)
+    /** [depth] is the stack depth before the instruction, which no rewrite of what precedes it changes. */
+    private class Insn(var op: Byte, var operand: Int, val depth: Int, var target: Insn? = null)
 
     fun optimize(program: VerifiedProgram): OptimizedProgram {
         var current = program
@@ -47,7 +48,7 @@ object VmOptimizer {
             rewrite(insns)
             thread(insns)
             val bytes = encode(insns)
-            if (bytes.contentEquals(current.code)) break
+            if (bytes.contentEquals(current.bytes)) break
             current = try {
                 Verifier.verify(bytes)
             } catch (e: VerifyError) {
@@ -55,8 +56,8 @@ object VmOptimizer {
             }
         }
         val report = OptimizationReport(
-            bytesBefore = program.code.size,
-            bytesAfter = current.code.size,
+            bytesBefore = program.bytes.size,
+            bytesAfter = current.bytes.size,
             instructionsBefore = program.instructionCount,
             instructionsAfter = current.instructionCount,
             rounds = rounds,
@@ -66,7 +67,7 @@ object VmOptimizer {
 
     /** The reachable instructions in code order. Fall-through stays intact, since the successor of a reachable instruction is reachable too. */
     private fun decode(program: VerifiedProgram): MutableList<Insn> {
-        val code = program.code
+        val code = program.bytes
         val byOffset = HashMap<Int, Insn>()
         val list = ArrayList<Insn>()
         var pc = 0
@@ -78,7 +79,7 @@ object VmOptimizer {
                     Op.LOAD, Op.STORE, Op.ENTER -> code[pc + 1].toInt() and 0xFF
                     else -> if (Op.isBranch(op)) Verifier.readU16(code, pc + 1) else 0
                 }
-                val insn = Insn(op, operand)
+                val insn = Insn(op, operand, program.stackDepthAt(pc))
                 byOffset[pc] = insn
                 list.add(insn)
             }
@@ -186,7 +187,8 @@ object VmOptimizer {
                         list.removeAt(i + 1)
                         continue
                     }
-                    a.op == Op.STORE && b.op == Op.LOAD && a.operand == b.operand -> {
+                    // The copy takes one more slot, which a full stack does not have.
+                    a.op == Op.STORE && b.op == Op.LOAD && a.operand == b.operand && a.depth < Verifier.MAX_STACK -> {
                         val slot = a.operand
                         a.op = Op.DUP
                         a.operand = 0

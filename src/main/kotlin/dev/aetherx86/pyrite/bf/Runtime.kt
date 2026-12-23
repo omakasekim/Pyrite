@@ -15,6 +15,9 @@ class TapeOutOfBounds(val pointer: Int) : Exception("cell $pointer is outside th
 /**
  * Input, output and metering for a running program. Generated code calls these methods directly,
  * and they are small and final so that HotSpot inlines them.
+ *
+ * Output is buffered, and written when the buffer is full and when the program ends. For a program
+ * that talks to somebody, call [flush] before waiting for input.
  */
 class BfIo(
     private val input: InputStream,

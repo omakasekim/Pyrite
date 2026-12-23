@@ -46,6 +46,8 @@ that verified code:
 - enters a function only through `call`, never jumps from one function into another, and returns
   from a function with exactly one value on its stack
 
+The verifier keeps its own copy of the bytes, so changing the array afterwards does not change what runs.
+
 The depth property is what makes the JIT simple and sound. The VM's stack maps directly onto the JVM's
 operand stack, so the generated code holds no stack array at all, and C2 sees plain integer locals.
 
@@ -102,9 +104,9 @@ nothing changes:
 | `push 6; push 7; mul` | `push 42` |
 | `push 0; jz L` / `push 1; jz L` | `jmp L` / removed |
 | `push 0; add`, `push 1; mul`, `push -1; and`, `dup; drop`, `swap; swap`, `neg; neg` | removed |
-| `push k; dup; add/sub/mul/div/mod/and/or/xor/eq/lt` | folded to `push (k op k)` (unless `div`/`mod` by 0) |
+| `push k; dup; add/sub/mul/div/rem/and/or/xor/shl/shr/eq/lt` | folded to `push (k op k)` (unless `div`/`rem` by 0) |
 | `push -1; mul` / `dup; and` / `dup; or` | `neg` / removed |
-| `store k; load k` | `dup; store k` |
+| `store k; load k` | `dup; store k`, unless the stack is full |
 | a jump to a `jmp` | a jump to its final target |
 | `jmp` to the next instruction / `jz` to the next instruction | removed / `drop` |
 
@@ -197,6 +199,12 @@ and splits long runs into a tree of helpers. Programs too large even for that, b
 at most 65535 constants, get a clear `BfTooLarge` error, and the command line falls back to the
 interpreter.
 
+### Interactive programs
+
+`pyrite bf` shows pending output before it waits for input, so prompts appear in time, and stops with an
+error once its output is closed, as in `pyrite bf endless.b | head`. In a library, `BfIo` buffers output
+until the program ends or `flush` is called.
+
 ### Untrusted programs
 
 - Memory safety comes from the JVM, since every cell access is bounds-checked.
@@ -257,7 +265,9 @@ program.run(ByteArray(30_000), BfIo(System.`in`, System.out))
 
 ## Measured
 
-Single runs on an Apple Silicon laptop, including JVM startup.
+Single runs of an earlier version on an idle Apple Silicon laptop, including JVM startup. The VM program
+was run again for this version while other builds kept the machine busy, and took 21.4 s and 0.54 s of
+processor time.
 
 | Program | Interpreter | JIT |
 | --- | --- | --- |

@@ -5,6 +5,24 @@ or new platform support increments `0.X.0`.
 
 ## [Unreleased]
 
+### Security
+
+- `Verifier.verify` kept the caller's array, and `VerifiedProgram.code` handed it out. Changing it after
+  verification made unverified bytecode run. The verifier now keeps its own copy, and `code` returns
+  a copy.
+
+### Fixed
+
+- `VmOptimizer` failed with an `IllegalStateException` on a valid program that used all 1024 stack slots
+  around `store k; load k`.
+- `pyrite bf` ran forever when its output was closed, as in `pyrite bf endless.b | head`, and showed
+  prompts only after the program had ended.
+- `pyrite --help` exited with status 2, and a tape too large for memory ended in a stack trace.
+- The assembler accepted labels with spaces, such as `push 1: halt`, and silently dropped the
+  instruction in them.
+
+### Tests
+
 - Tests only: `VerifierFuzzTest` overwrites 1-4 bytes of 6000 valid random programs and requires
   every mutant the verifier accepts to give the same result or trap on the interpreter, the JIT and
   both after optimization, with no other exception. Before it was added, 600,000 such mutants

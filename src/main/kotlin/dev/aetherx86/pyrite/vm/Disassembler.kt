@@ -10,7 +10,7 @@ package dev.omakasekim.pyrite.vm
  */
 object Disassembler {
     fun disassemble(program: VerifiedProgram): String {
-        val code = program.code
+        val code = program.bytes
         val targets = HashSet<Int>()
         var pc = 0
         while (pc < code.size) {

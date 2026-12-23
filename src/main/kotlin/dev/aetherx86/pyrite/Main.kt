@@ -25,7 +25,9 @@ import dev.omakasekim.pyrite.vm.VmJit
 import dev.omakasekim.pyrite.vm.VmOptimizer
 import dev.omakasekim.pyrite.vm.VmTrap
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.PrintStream
 import java.util.Locale
 import kotlin.system.exitProcess
@@ -102,6 +104,10 @@ internal class Cli(
             out.println("pyrite $VERSION")
             return 0
         }
+        if (args.size == 1 && args[0] in setOf("help", "--help", "-h")) {
+            out.println(USAGE)
+            return 0
+        }
         if (args.size < 2) {
             out.println(USAGE)
             return if (args.isEmpty()) 0 else 2
@@ -134,6 +140,9 @@ internal class Cli(
             if (!known) throw e
             if (json && command != "bf") out.println(Json.write(errorJson(e))) else err.println("error: ${e.message}")
             1
+        } catch (e: OutOfMemoryError) {
+            err.println("error: not enough memory (${e.message})")
+            1
         }
     }
 
@@ -143,6 +152,41 @@ internal class Cli(
         is VmTrap -> mapOf("ok" to false, "error" to "trap", "trap" to e.kind.name)
         is JitUnavailable -> mapOf("ok" to false, "error" to "jit", "message" to e.message)
         else -> mapOf("ok" to false, "error" to "io", "message" to e.message)
+    }
+
+    /**
+     * Standard output for a Brainfuck program. A `PrintStream` hides write errors, which would leave
+     * an endless program running after the reader of its output, such as `head`, has gone.
+     */
+    private inner class CheckedOutput : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            out.write(b, off, len)
+            if (out.checkError()) throw IOException("cannot write the output")
+        }
+
+        override fun flush() {
+            if (out.checkError()) throw IOException("cannot write the output")
+        }
+    }
+
+    /** Standard input that calls [beforeWaiting] whenever it has to ask for more, to show prompts in time. */
+    private inner class PromptingInput : InputStream() {
+        var beforeWaiting: () -> Unit = {}
+        private val buffer = ByteArray(8192)
+        private var position = 0
+        private var end = 0
+
+        override fun read(): Int {
+            if (position == end) {
+                beforeWaiting()
+                position = 0
+                end = maxOf(stdin.read(buffer), 0)
+                if (end == 0) return -1
+            }
+            return buffer[position++].toInt() and 0xFF
+        }
     }
 
     private fun runBf(path: String, options: Options): Int {
@@ -159,7 +203,9 @@ internal class Cli(
                 FlatInterpreter(ir)
             }
         }
-        val io = BfIo(stdin, out, fuel = fuel ?: Long.MAX_VALUE)
+        val input = PromptingInput()
+        val io = BfIo(input, CheckedOutput(), fuel = fuel ?: Long.MAX_VALUE)
+        input.beforeWaiting = io::flush
         program.run(ByteArray(tapeSize), io)
         return 0
     }
@@ -203,7 +249,7 @@ internal class Cli(
                 "ok" to true,
                 "result" to result,
                 "backend" to if (jit) "jit" else "interpreter",
-                "codeBytes" to program.code.size,
+                "codeBytes" to program.bytes.size,
                 "elapsedNanos" to elapsed,
             )
             if (executed != null) fields["executed"] = executed
@@ -222,7 +268,7 @@ internal class Cli(
                 Json.write(
                     mapOf(
                         "ok" to true,
-                        "codeBytes" to program.code.size,
+                        "codeBytes" to program.bytes.size,
                         "instructions" to program.instructionCount,
                         "reachableInstructions" to program.reachableInstructionCount,
                         "maxStack" to program.maxStack,
@@ -238,7 +284,7 @@ internal class Cli(
                 ),
             )
         } else {
-            out.println("ok: ${program.code.size} bytes, ${program.instructionCount} instructions")
+            out.println("ok: ${program.bytes.size} bytes, ${program.instructionCount} instructions")
             out.println("reachable instructions: ${program.reachableInstructionCount}")
             out.println("max stack depth: ${program.maxStack}")
             for (f in program.functions) {
@@ -346,7 +392,7 @@ internal class Cli(
             val fields = linkedMapOf<String, Any?>(
                 "ok" to agree,
                 "runs" to runs,
-                "codeBytes" to program.code.size,
+                "codeBytes" to program.bytes.size,
                 "agree" to agree,
                 "interpreter" to backendJson(interpreted, interpreterTiming).also { it["executed"] = executed },
                 "jit" to if (compiled == null) {
