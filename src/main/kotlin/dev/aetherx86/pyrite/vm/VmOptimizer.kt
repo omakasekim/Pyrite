@@ -31,7 +31,8 @@ class OptimizedProgram(val program: VerifiedProgram, val report: OptimizationRep
  *
  * A rewrite never spans a jump target, except at its first instruction, whose label passes to
  * whatever replaces it. Results and traps are unchanged. The number of instructions executed is
- * smaller, so a fuel budget lasts longer.
+ * smaller, so a fuel budget lasts longer. No rewrite makes the code longer, so jump targets, which
+ * are limited to 16 bits, never move out of reach.
  */
 object VmOptimizer {
     private const val MAX_ROUNDS = 64
@@ -176,7 +177,8 @@ object VmOptimizer {
             if (two != null) {
                 val b = two[1]
                 when {
-                    isPush(a) && b.op == Op.NEG -> {
+                    // -32768 fits a short constant and 32768 does not, so that one pair is best left alone.
+                    isPush(a) && b.op == Op.NEG && constLength(-a.operand) <= constLength(a.operand) + 1 -> {
                         a.operand = -a.operand
                         list.removeAt(i + 1)
                         continue
@@ -252,8 +254,10 @@ object VmOptimizer {
         }
     }
 
+    private fun constLength(value: Int): Int = if (value in Short.MIN_VALUE..Short.MAX_VALUE) 3 else 5
+
     private fun encodedLength(insn: Insn): Int = when (insn.op) {
-        Op.CONST16, Op.CONST32 -> if (insn.operand in Short.MIN_VALUE..Short.MAX_VALUE) 3 else 5
+        Op.CONST16, Op.CONST32 -> constLength(insn.operand)
         else -> Op.length(insn.op)
     }
 

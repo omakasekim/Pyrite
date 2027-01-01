@@ -237,4 +237,18 @@ class OptimizerTest {
         val after = StackVm(optimized(source).program).also { assertEquals(6000, it.run()) }.executed
         assertTrue(after * 10 < before * 7, "$before instructions before, $after after")
     }
+
+    /** `push 32768` takes a byte more than `push -32768; neg`, which adds up until jumps no longer reach. */
+    @Test
+    fun codeNeverGrowsSoJumpsStayInReach() {
+        val source = buildString {
+            append("load 0\njz end\n")
+            repeat(10_900) { append("push -32768\nneg\nstore 0\n") }
+            append("end: load 0\nhalt\n")
+        }
+        val original = verified(source)
+        val result = VmOptimizer.optimize(original)
+        assertTrue(result.report.bytesAfter <= result.report.bytesBefore, "${result.report}")
+        assertEquals(outcome(original, jit = false), outcome(result.program, jit = false))
+    }
 }
