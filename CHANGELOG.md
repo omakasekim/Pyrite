@@ -3,6 +3,16 @@
 Versions follow this rule: a bug or security fix increments `0.0.X`, and new functionality
 or new platform support increments `0.X.0`.
 
+## [0.3.2] - 2027-01-02
+
+### Fixed
+
+- The Brainfuck optimizer dropped cells whose changes cancel out in a loop, such as `[-<+->]`. A program that
+  ran off the tape there ended normally when optimized, instead of failing like the unoptimized one.
+- `VmOptimizer` turned `push -32768; neg` into `push 32768`, which takes a byte more. In a program close to
+  64 KiB the code grew until jumps no longer reached their targets, and a valid program failed with an
+  `IllegalStateException`. No rewrite makes the code longer now.
+
 ## [0.3.1] - 2026-12-24
 
 ### Security

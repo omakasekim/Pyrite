@@ -32,7 +32,7 @@ import java.io.PrintStream
 import java.util.Locale
 import kotlin.system.exitProcess
 
-const val VERSION = "0.3.1"
+const val VERSION = "0.3.2"
 
 private val USAGE = """
     usage: pyrite <command> <file> [options]
