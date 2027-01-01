@@ -318,7 +318,7 @@ class BfTest {
                     append(']')
                     depth--
                 }
-                2 -> append(listOf("[-]", "[->+<]", "[>]", "[<]", "[->>++<<]", "[+]").random(random.asKotlin()))
+                2 -> append(listOf("[-]", "[->+<]", "[>]", "[<]", "[->>++<<]", "[+]", "[->>+-<<]", "[-<+->]").random(random.asKotlin()))
                 else -> append(alphabet[random.nextInt(alphabet.length)])
             }
         }
@@ -359,6 +359,20 @@ class BfTest {
         assertTrue(compared > 1500, "only compared $compared programs")
         assertTrue(failed > 100, "only $failed programs exercised tape errors")
         assertTrue(compared - failed > 100, "only ${compared - failed} programs ran to completion")
+    }
+
+    /** The changes to a cell cancel out, but the cell is still off the tape. */
+    @Test
+    fun aLoopThatTouchesACellWithoutChangingItStillFailsOffTheTape() {
+        for (source in listOf(".+[-<+->].", ".+[->>>+-<<<].", ".+[->>>${"+".repeat(256)}<<<].")) {
+            val reference = execute(Backend.REFERENCE, source, "", 3, fuel = 10_000)
+            assertEquals(TapeOutOfBounds::class.java, reference.error, source)
+            for (backend in listOf(Backend.UNOPTIMIZED_JIT, Backend.INTERPRETER, Backend.JIT)) {
+                val got = execute(backend, source, "", 3, fuel = 10_000)
+                assertEquals(reference.error, got.error, "$backend error for $source")
+                assertEquals(reference.output, got.output, "$backend output for $source")
+            }
+        }
     }
 
     @Test

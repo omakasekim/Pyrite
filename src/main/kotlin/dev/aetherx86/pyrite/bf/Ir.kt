@@ -24,6 +24,7 @@ sealed interface Node {
      * A loop that moves nothing on net and steps its base cell by -1, such as `[->++<]`. Running
      * it `tape[p]` times is the same as adding `tape[p] * factor` to each target, then clearing
      * the base. When `tape[p]` is zero it does nothing, and in particular it touches no targets.
+     * Otherwise it touches all of them, also one with a factor of zero.
      */
     data class MulLoop(val targets: List<Target>) : Node {
         data class Target(val offset: Int, val factor: Int)
@@ -168,8 +169,9 @@ object Optimizer {
             deltas[node.offset] = (deltas[node.offset] ?: 0) + node.delta
         }
         if ((deltas[0] ?: 0) and 0xFF != 0xFF) return null
+        // A target whose changes cancel out stays, as in [->>+-<<]. The loop still touches it, so a program that
+        // runs off the tape there has to fail here as well.
         val targets = deltas.filterKeys { it != 0 }
-            .filterValues { it and 0xFF != 0 }
             .map { (offset, factor) -> Node.MulLoop.Target(offset, factor) }
         // A multiply loop compiles to one indivisible block. A very wide one stays an ordinary
         // loop, whose body can be split across methods.
